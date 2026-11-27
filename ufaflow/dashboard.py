@@ -85,7 +85,10 @@ def build_status(config: dict, pools: Sequence) -> dict:
             }
         )
 
-    if any(frontend["status"] == "degraded" for frontend in report["frontends"]):
+    has_degraded_frontend = any(
+        frontend["status"] == "degraded" for frontend in report["frontends"]
+    )
+    if has_degraded_frontend:
         report["status"] = "degraded"
     return report
 
