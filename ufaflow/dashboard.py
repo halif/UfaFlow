@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from typing import Iterable, Sequence
+from typing import Sequence
 
 
 DASHBOARD_HTML = """<!doctype html>
@@ -11,7 +11,7 @@ DASHBOARD_HTML = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UfaFlow Dashboard</title>
   <style>
-    :body { font-family: system-ui, sans-serif; margin: 2rem; color: #172033; background: #f6f8fb; }
+    body { font-family: system-ui, sans-serif; margin: 2rem; color: #172033; background: #f6f8fb; }
     h1 { margin-bottom: 1.5rem; }
     #status { background: white; border-radius: 12px; padding: 1rem; box-shadow: 0 2px 12px #ccd3df; }
     table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
@@ -51,7 +51,9 @@ def build_status(config: dict, pools: Sequence) -> dict:
     """Build a live snapshot from configured frontends and runtime backend pools."""
     report = {"status": "ok", "frontends": []}
 
-    for index, (frontend, pool) in enumerate(zip(config["frontends"], pools, strict=True)):
+    for index, (frontend, pool) in enumerate(
+        zip(config["frontends"], pools, strict=True)
+    ):
         frontend_name = frontend.get("name") or f"frontend-{index}"
         backends = []
         degraded = False
@@ -59,25 +61,29 @@ def build_status(config: dict, pools: Sequence) -> dict:
         for backend in pool.backends:
             if not backend.up:
                 degraded = True
-            backends.append({
-                "name": backend.name,
-                "host": backend.host,
-                "port": backend.port,
-                "weight": max(1, backend.weight),
-                "up": backend.up,
-                "status": "up" if backend.up else "down",
-                "current_conns": backend.current_conns,
-                "last_checked": backend.last_checked,
-            })
+            backends.append(
+                {
+                    "name": backend.name,
+                    "host": backend.host,
+                    "port": backend.port,
+                    "weight": max(1, backend.weight),
+                    "up": backend.up,
+                    "status": "up" if backend.up else "down",
+                    "current_conns": backend.current_conns,
+                    "last_checked": backend.last_checked,
+                }
+            )
 
-        report["frontends"].append({
-            "name": frontend_name,
-            "listen_host": frontend.get("listen_host", "0.0.0.0"),
-            "listen_port": frontend["listen_port"],
-            "algorithm": pool.algorithm,
-            "status": "degraded" if degraded else "ok",
-            "backends": backends,
-        })
+        report["frontends"].append(
+            {
+                "name": frontend_name,
+                "listen_host": frontend.get("listen_host", "0.0.0.0"),
+                "listen_port": frontend["listen_port"],
+                "algorithm": pool.algorithm,
+                "status": "degraded" if degraded else "ok",
+                "backends": backends,
+            }
+        )
 
     if any(frontend["status"] == "degraded" for frontend in report["frontends"]):
         report["status"] = "degraded"
@@ -101,7 +107,11 @@ async def handle_dashboard_request(
 
         method, path, _ = parts
         if method != "GET":
-            writer.write(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nAllow: GET\r\n\r\n")
+            writer.write(
+                b"HTTP/1.1 405 Method Not Allowed\r\n"
+                b"Content-Length: 0\r\n"
+                b"Allow: GET\r\n\r\n"
+            )
             await writer.drain()
             return
 
@@ -156,7 +166,9 @@ async def start_dashboard(config: dict, pools: Sequence) -> None:
     host = dashboard.get("listen_host", "127.0.0.1")
     port = dashboard.get("listen_port", 9090)
 
-    async def on_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def on_client(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
         await handle_dashboard_request(reader, writer, config, pools)
 
     server = await asyncio.start_server(on_client, host=host, port=port)
