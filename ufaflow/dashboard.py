@@ -3,7 +3,6 @@ import json
 import logging
 from typing import Sequence
 
-
 DASHBOARD_HTML = """<!doctype html>
 <html lang="en">
 <head>
@@ -124,9 +123,9 @@ async def handle_dashboard_request(
                 break
 
         if path == "/api/status":
-            body = json.dumps(
-                build_status(config, pools), sort_keys=True
-            ).encode("utf-8")
+            body = json.dumps(build_status(config, pools), sort_keys=True).encode(
+                "utf-8"
+            )
             headers = (
                 b"HTTP/1.1 200 OK\r\n"
                 b"Content-Type: application/json; charset=utf-8\r\n"
