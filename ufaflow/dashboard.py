@@ -10,9 +10,19 @@ DASHBOARD_HTML = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UfaFlow Dashboard</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; color: #172033; background: #f6f8fb; }
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 2rem;
+      color: #172033;
+      background: #f6f8fb;
+    }
     h1 { margin-bottom: 1.5rem; }
-    #status { background: white; border-radius: 12px; padding: 1rem; box-shadow: 0 2px 12px #ccd3df; }
+    #status {
+      background: white;
+      border-radius: 12px;
+      padding: 1rem;
+      box-shadow: 0 2px 12px #ccd3df;
+    }
     table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
     th, td { text-align: left; padding: .65rem; border-bottom: 1px solid #dde3ec; }
     .up { color: #087a46; font-weight: 700; }
@@ -29,10 +39,19 @@ DASHBOARD_HTML = """<!doctype html>
       let html = `<p>Overall: <strong>${report.status}</strong></p>`;
       for (const frontend of report.frontends) {
         html += `<h2>${frontend.name}</h2>`;
-        html += `<p>${frontend.listen_host}:${frontend.listen_port} · ${frontend.algorithm}</p>`;
-        html += '<table><thead><tr><th>Backend</th><th>Address</th><th>Weight</th><th>Status</th><th>Connections</th></tr></thead><tbody>';
+        html += `<p>${frontend.listen_host}:${frontend.listen_port}`;
+        html += ` · ${frontend.algorithm}</p>`;
+        html += '<table><thead><tr><th>Backend</th><th>Address</th>';
+        html += '<th>Weight</th><th>Status</th><th>Connections</th>';
+        html += '</tr></thead><tbody>';
         for (const backend of frontend.backends) {
-          html += `<tr><td>${backend.name}</td><td>${backend.host}:${backend.port}</td><td>${backend.weight}</td><td class="${backend.up ? 'up' : 'down'}">${backend.up ? 'UP' : 'DOWN'}</td><td>${backend.current_conns}</td></tr>`;
+          const statusClass = backend.up ? 'up' : 'down';
+          const statusText = backend.up ? 'UP' : 'DOWN';
+          html += `<tr><td>${backend.name}</td>`;
+          html += `<td>${backend.host}:${backend.port}</td>`;
+          html += `<td>${backend.weight}</td>`;
+          html += `<td class="${statusClass}">${statusText}</td>`;
+          html += `<td>${backend.current_conns}</td></tr>`;
         }
         html += '</tbody></table>';
       }
