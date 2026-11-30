@@ -176,6 +176,16 @@ async def start_servers_from_config(config: dict):
             )
         )
     )
+
+    if config.get("dashboard", {}).get("enabled", False):
+        from .dashboard import start_dashboard
+
+        tasks.append(
+            asyncio.create_task(
+                start_dashboard(config, [pool for _, pool in pools])
+            )
+        )
+
     # start frontends
     servers = []
     for fe, pool in pools:
