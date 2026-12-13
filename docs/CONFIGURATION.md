@@ -7,6 +7,10 @@ UfaFlow reads a YAML file whose top-level `frontends` value is a non-empty list.
 ```yaml
 health_interval: 5
 health_timeout: 2
+dashboard:
+  enabled: true
+  listen_host: "127.0.0.1"
+  listen_port: 9090
 frontends:
   - name: local
     listen_host: "127.0.0.1"
@@ -40,6 +44,23 @@ The repository also includes a runnable template at [`config.yaml`](../config.ya
 | `frontends` | Yes | — | Non-empty list of frontend listener definitions. |
 | `health_interval` | No | `5` seconds | Delay between TCP connection checks for configured backends. |
 | `health_timeout` | No | `2` seconds | Maximum time allowed for an individual backend connection check. |
+| `dashboard` | No | disabled | Optional read-only web dashboard settings. |
+
+### Dashboard settings
+
+| Setting | Required | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | No | `false` | Enables the dashboard in single-process mode. |
+| `listen_host` | No | `127.0.0.1` | Local address for the dashboard HTTP listener. |
+| `listen_port` | No | `9090` | Dashboard HTTP port; must be an integer from 1 to 65535. |
+
+The dashboard is available at `http://127.0.0.1:9090/` when enabled with the
+example settings. It provides a read-only HTML overview and
+`GET /api/status` JSON endpoint.
+
+Dashboard metrics are currently unavailable in multi-worker mode. When
+`--workers` is greater than `1`, UfaFlow keeps proxy workers running and logs
+a warning instead of starting the dashboard.
 
 ### Frontend settings
 

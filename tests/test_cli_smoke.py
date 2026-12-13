@@ -42,6 +42,38 @@ def test_validate_config_reports_frontend_context_on_invalid_backend():
         validate_config(config)
 
 
+def test_validate_config_accepts_dashboard_settings():
+    config = {
+        "frontends": [{"listen_port": 8080, "backends": [{"host": "x", "port": 8001}]}],
+        "dashboard": {
+            "enabled": True,
+            "listen_host": "127.0.0.1",
+            "listen_port": 9090,
+        },
+    }
+
+    assert validate_config(config)["dashboard"]["listen_port"] == 9090
+
+
+@pytest.mark.parametrize(
+    "dashboard",
+    [
+        {"enabled": "yes"},
+        {"enabled": True, "listen_host": ""},
+        {"enabled": True, "listen_port": 70000},
+        "invalid",
+    ],
+)
+def test_validate_config_rejects_invalid_dashboard_settings(dashboard):
+    config = {
+        "frontends": [{"listen_port": 8080, "backends": [{"host": "x", "port": 8001}]}],
+        "dashboard": dashboard,
+    }
+
+    with pytest.raises(ValueError, match="dashboard"):
+        validate_config(config)
+
+
 def test_status_command_reports_frontend_and_backend_state(tmp_path):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.bind(("127.0.0.1", 0))
