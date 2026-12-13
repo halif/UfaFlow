@@ -90,6 +90,27 @@ def validate_config(config: Any) -> dict:
         raise ValueError("Configuration error: 'frontends' must be a non-empty list.")
     for index, frontend in enumerate(frontends):
         validate_frontend(frontend, index)
+    dashboard = config.get("dashboard")
+    if dashboard is not None:
+        if not isinstance(dashboard, dict):
+            raise ValueError("Configuration error: 'dashboard' must be a mapping.")
+        if not isinstance(dashboard.get("enabled", False), bool):
+            raise ValueError(
+                "Configuration error: 'dashboard.enabled' must be a boolean."
+            )
+        if dashboard.get("enabled", False):
+            host = dashboard.get("listen_host", "127.0.0.1")
+            port = dashboard.get("listen_port", 9090)
+            if not isinstance(host, str) or not host.strip():
+                raise ValueError(
+                    "Configuration error: 'dashboard.listen_host' "
+                    "must be a non-empty string."
+                )
+            if not isinstance(port, int) or port <= 0 or port > 65535:
+                raise ValueError(
+                    "Configuration error: 'dashboard.listen_port' "
+                    "must be an integer between 1 and 65535."
+                )
     return config
 
 
@@ -251,6 +272,11 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
         "Manager starting with config %s and %d worker(s)", config_path, workers
     )
     config = load_config(config_path)
+    if config.get("dashboard", {}).get("enabled", False):
+        logging.warning(
+            "Dashboard is unavailable in worker mode and will remain disabled "
+            "(shared cross-worker metrics are not implemented yet)"
+        )
     socks = create_listen_sockets(config["frontends"])
     children = {}
 

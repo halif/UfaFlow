@@ -54,6 +54,19 @@ Start UfaFlow with one worker:
 python -m ufaflow.cli config.yaml
 ```
 
+An optional read-only web dashboard can be enabled in `config.yaml`:
+
+```yaml
+dashboard:
+  enabled: true
+  listen_host: "127.0.0.1"
+  listen_port: 9090
+```
+
+Open `http://127.0.0.1:9090/` for the HTML overview or
+`http://127.0.0.1:9090/api/status` for the JSON snapshot. Dashboard metrics
+are not started in multi-worker mode.
+
 On Linux or macOS, you can start multiple worker processes:
 
 ```bash
