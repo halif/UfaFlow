@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+### Added
+- Added an optional read-only web dashboard for single-process mode.
+- Added `GET /api/status` JSON reporting for frontend and backend state.
+- Added HTML status view for the dashboard.
+- Added dashboard configuration validation and documentation.
+
+### Notes
+- Multi-worker mode does not start the dashboard and logs a warning when dashboard metrics are unavailable.
+
 ## [1.0.8] - 2026-11-03
 
 ### Added
