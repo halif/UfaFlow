@@ -13,6 +13,7 @@ SIGTERM/SIGINT -> graceful shutdown.
 """
 
 import argparse
+import asyncio
 import json
 import logging
 import multiprocessing as mp
@@ -20,6 +21,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
 from typing import Any, List
 
@@ -220,7 +222,11 @@ def create_listen_sockets(frontends: list) -> List[socket.socket]:
     return socks
 
 
-def worker_main(config_path: str, listen_sockets: List[socket.socket]) -> None:
+def worker_main(
+    config_path: str,
+    listen_sockets: List[socket.socket],
+    shared_metrics=None,
+) -> None:
     logging.info("Worker starting with config %s", config_path)
     if uvloop:
         import asyncio as _asyncio
@@ -234,7 +240,12 @@ def worker_main(config_path: str, listen_sockets: List[socket.socket]) -> None:
     )
 
     async def run():
-        await server_mod.run_worker_with_sockets(config, listen_sockets)
+        await server_mod.run_worker_with_sockets(
+            config,
+            listen_sockets,
+            shared_metrics=shared_metrics,
+            worker_id=os.getpid(),
+        )
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
@@ -255,9 +266,11 @@ def worker_main(config_path: str, listen_sockets: List[socket.socket]) -> None:
 
 
 def _worker_process_wrapper(
-    config_path: str, listen_sockets: List[socket.socket]
+    config_path: str,
+    listen_sockets: List[socket.socket],
+    shared_metrics=None,
 ) -> None:
-    worker_main(config_path, listen_sockets)
+    worker_main(config_path, listen_sockets, shared_metrics)
 
 
 def _validate_worker_platform(workers: int, platform: str = os.name) -> None:
@@ -272,20 +285,35 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
         "Manager starting with config %s and %d worker(s)", config_path, workers
     )
     config = load_config(config_path)
-    if config.get("dashboard", {}).get("enabled", False):
-        logging.warning(
-            "Dashboard is unavailable in worker mode and will remain disabled "
-            "(shared cross-worker metrics are not implemented yet)"
-        )
     socks = create_listen_sockets(config["frontends"])
     children = {}
+    metrics_manager = mp.Manager()
+    shared_metrics = metrics_manager.dict()
+
+    if config.get("dashboard", {}).get("enabled", False):
+        from .dashboard import start_dashboard
+
+        def run_dashboard():
+            asyncio.run(
+                start_dashboard(
+                    config,
+                    shared_metrics=shared_metrics,
+                )
+            )
+
+        dashboard_thread = threading.Thread(
+            target=run_dashboard,
+            name="ufaflow-dashboard",
+            daemon=True,
+        )
+        dashboard_thread.start()
 
     def spawn_workers():
         logging.info("Spawning %d workers...", workers)
         for _ in range(workers):
             process = mp.Process(
                 target=_worker_process_wrapper,
-                args=(config_path, socks),
+                args=(config_path, socks, shared_metrics),
             )
             process.start()
             children[process.pid] = process
@@ -333,13 +361,14 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
                     logging.warning("Worker pid=%d exited; restarting", pid)
                     replacement = mp.Process(
                         target=_worker_process_wrapper,
-                        args=(config_path, socks),
+                        args=(config_path, socks, shared_metrics),
                     )
                     replacement.start()
                     children[replacement.pid] = replacement
     except KeyboardInterrupt:
         stop_workers()
     finally:
+        metrics_manager.shutdown()
         for sock in socks:
             sock.close()
 

@@ -50,7 +50,7 @@ The repository also includes a runnable template at [`config.yaml`](../config.ya
 
 | Setting | Required | Default | Description |
 | --- | --- | --- | --- |
-| `enabled` | No | `false` | Enables the dashboard in single-process mode. |
+| `enabled` | No | `false` | Enables the dashboard in single-process or multi-worker mode. |
 | `listen_host` | No | `127.0.0.1` | Local address for the dashboard HTTP listener. |
 | `listen_port` | No | `9090` | Dashboard HTTP port; must be an integer from 1 to 65535. |
 
@@ -58,9 +58,8 @@ The dashboard is available at `http://127.0.0.1:9090/` when enabled with the
 example settings. It provides a read-only HTML overview and
 `GET /api/status` JSON endpoint.
 
-Dashboard metrics are currently unavailable in multi-worker mode. When
-`--workers` is greater than `1`, UfaFlow keeps proxy workers running and logs
-a warning instead of starting the dashboard.
+In multi-worker mode, UfaFlow starts the dashboard in the manager process and
+aggregates live health and connection metrics shared by all worker processes.
 
 ### Frontend settings
 

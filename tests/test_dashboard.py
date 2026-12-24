@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 from ufaflow.dashboard import DASHBOARD_HTML, build_status, handle_dashboard_request
 from ufaflow.server import Backend, BackendPool
@@ -35,7 +36,12 @@ def test_dashboard_html_is_available():
 def test_build_status_handles_all_up_backends():
     config = {
         "frontends": [
-            {"name": "public", "listen_port": 8080, "listen_host": "127.0.0.1"}
+            {
+                "name": "public",
+                "listen_port": 8080,
+                "listen_host": "127.0.0.1",
+                "backends": [{"host": "127.0.0.1", "port": 8001}],
+            }
         ]
     }
     pool = BackendPool([Backend("127.0.0.1", 8001)], algorithm="least_conn")
@@ -45,6 +51,46 @@ def test_build_status_handles_all_up_backends():
     assert report["status"] == "ok"
     assert report["frontends"][0]["status"] == "ok"
     assert report["frontends"][0]["algorithm"] == "least_conn"
+
+
+def test_build_status_aggregates_shared_worker_metrics():
+    config = {
+        "frontends": [
+            {
+                "name": "public",
+                "listen_port": 8080,
+                "listen_host": "127.0.0.1",
+                "backends": [{"host": "127.0.0.1", "port": 8001}],
+            }
+        ]
+    }
+    now = time.time()
+    shared_metrics = {
+        "101:0:0": {
+            "worker_id": 101,
+            "frontend_index": 0,
+            "backend_index": 0,
+            "up": True,
+            "current_conns": 2,
+            "last_checked": now,
+            "heartbeat": now,
+        },
+        "202:0:0": {
+            "worker_id": 202,
+            "frontend_index": 0,
+            "backend_index": 0,
+            "up": True,
+            "current_conns": 3,
+            "last_checked": now,
+            "heartbeat": now,
+        },
+    }
+
+    report = build_status(config, shared_metrics=shared_metrics)
+
+    assert report["workers"] == 2
+    assert report["status"] == "ok"
+    assert report["frontends"][0]["backends"][0]["current_conns"] == 5
 
 
 async def make_request(method: str, path: str):

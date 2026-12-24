@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from typing import Sequence
 
 DASHBOARD_HTML = """<!doctype html>
@@ -37,6 +38,9 @@ DASHBOARD_HTML = """<!doctype html>
       const response = await fetch('/api/status', {cache: 'no-store'});
       const report = await response.json();
       let html = `<p>Overall: <strong>${report.status}</strong></p>`;
+      if (report.workers !== undefined) {
+        html += `<p>Active workers: <strong>${report.workers}</strong></p>`;
+      }
       for (const frontend of report.frontends) {
         html += `<h2>${frontend.name}</h2>`;
         html += `<p>${frontend.listen_host}:${frontend.listen_port}`;
@@ -65,9 +69,69 @@ DASHBOARD_HTML = """<!doctype html>
 """
 
 
-def build_status(config: dict, pools: Sequence) -> dict:
+def build_status(config: dict, pools: Sequence = None, shared_metrics=None) -> dict:
     """Build a live snapshot from configured frontends and runtime backend pools."""
     report = {"status": "ok", "frontends": []}
+
+    if shared_metrics is not None:
+        now = time.time()
+        active_workers = set()
+        active_metrics = {}
+        for key, snapshot in list(shared_metrics.items()):
+            heartbeat = snapshot.get("heartbeat", 0)
+            if now - heartbeat <= 15:
+                active_metrics.setdefault(key, snapshot)
+                active_workers.add(snapshot.get("worker_id"))
+
+        report["workers"] = len(active_workers)
+        for index, frontend in enumerate(config["frontends"]):
+            backend_reports = []
+            degraded = False
+            algorithm = frontend.get("algorithm", "round_robin")
+            for backend_index, backend in enumerate(frontend.get("backends", [])):
+                entries = [
+                    snapshot
+                    for key, snapshot in active_metrics.items()
+                    if snapshot.get("frontend_index") == index
+                    and snapshot.get("backend_index") == backend_index
+                ]
+                host = backend["host"]
+                port = backend["port"]
+                name = backend.get("name") or f"{host}:{port}"
+                up = bool(entries) and all(entry.get("up", False) for entry in entries)
+                if not up:
+                    degraded = True
+                backend_reports.append(
+                    {
+                        "name": name,
+                        "host": host,
+                        "port": port,
+                        "weight": max(1, backend.get("weight", 1)),
+                        "up": up,
+                        "status": "up" if up else "down",
+                        "current_conns": sum(
+                            entry.get("current_conns", 0) for entry in entries
+                        ),
+                        "last_checked": max(
+                            (entry.get("last_checked", 0) for entry in entries),
+                            default=0,
+                        ),
+                    }
+                )
+            report["frontends"].append(
+                {
+                    "name": frontend.get("name") or f"frontend-{index}",
+                    "listen_host": frontend.get("listen_host", "0.0.0.0"),
+                    "listen_port": frontend["listen_port"],
+                    "algorithm": algorithm,
+                    "status": "degraded" if degraded else "ok",
+                    "backends": backend_reports,
+                }
+            )
+
+        if any(frontend["status"] == "degraded" for frontend in report["frontends"]):
+            report["status"] = "degraded"
+        return report
 
     for index, (frontend, pool) in enumerate(
         zip(config["frontends"], pools, strict=True)
@@ -115,7 +179,8 @@ async def handle_dashboard_request(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
     config: dict,
-    pools: Sequence,
+    pools: Sequence = None,
+    shared_metrics=None,
 ) -> None:
     try:
         request_line = await reader.readline()
@@ -142,9 +207,10 @@ async def handle_dashboard_request(
                 break
 
         if path == "/api/status":
-            body = json.dumps(build_status(config, pools), sort_keys=True).encode(
-                "utf-8"
-            )
+            body = json.dumps(
+                build_status(config, pools, shared_metrics),
+                sort_keys=True,
+            ).encode("utf-8")
             headers = (
                 b"HTTP/1.1 200 OK\r\n"
                 b"Content-Type: application/json; charset=utf-8\r\n"
@@ -184,7 +250,11 @@ async def handle_dashboard_request(
             pass
 
 
-async def start_dashboard(config: dict, pools: Sequence) -> None:
+async def start_dashboard(
+    config: dict,
+    pools: Sequence = None,
+    shared_metrics=None,
+) -> None:
     dashboard = config.get("dashboard", {})
     host = dashboard.get("listen_host", "127.0.0.1")
     port = dashboard.get("listen_port", 9090)
@@ -192,7 +262,13 @@ async def start_dashboard(config: dict, pools: Sequence) -> None:
     async def on_client(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        await handle_dashboard_request(reader, writer, config, pools)
+        await handle_dashboard_request(
+            reader,
+            writer,
+            config,
+            pools,
+            shared_metrics,
+        )
 
     server = await asyncio.start_server(on_client, host=host, port=port)
     logging.info("Dashboard listening on http://%s:%d", host, port)
