@@ -9,6 +9,14 @@
 
 UfaFlow is a lightweight, asynchronous worker manager and load balancer for Python services. It runs from a YAML configuration, supports single-process and multi-worker modes, and provides a status command for runtime checks.
 
+## Features
+
+- Round-robin and least-connections backend balancing
+- Weighted backends and periodic TCP health checks
+- Single-process and Unix-like multi-worker modes
+- Read-only web dashboard in single-process mode
+- JSON runtime status for frontend and backend health
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -36,6 +44,12 @@ python -m pip install --upgrade ufaflow
 Create a file named `config.yaml`:
 
 ```yaml
+health_interval: 5
+health_timeout: 2
+dashboard:
+  enabled: true
+  listen_host: "127.0.0.1"
+  listen_port: 9090
 frontends:
   - name: local
     listen_host: "127.0.0.1"
@@ -54,7 +68,12 @@ Start UfaFlow with one worker:
 python -m ufaflow.cli config.yaml
 ```
 
-An optional read-only web dashboard can be enabled in `config.yaml`:
+The configured backend services should be running and reachable at the listed host and port addresses. Stop the process with `Ctrl+C`.
+
+## Web dashboard
+
+An optional read-only dashboard is available in single-process mode. Enable it
+in `config.yaml`:
 
 ```yaml
 dashboard:
@@ -65,15 +84,21 @@ dashboard:
 
 Open `http://127.0.0.1:9090/` for the HTML overview or
 `http://127.0.0.1:9090/api/status` for the JSON snapshot. Dashboard metrics
-are not started in multi-worker mode.
+include frontend status, balancing algorithm, backend address and weight,
+health state, and active connection count.
+
+The dashboard currently runs only with `--workers 1` (the default). It is not
+started in multi-worker mode because cross-worker metrics are not aggregated
+yet. Keep `listen_host` on `127.0.0.1` unless you explicitly add appropriate
+network authentication and firewall controls.
+
+For all dashboard settings, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 On Linux or macOS, you can start multiple worker processes:
 
 ```bash
 python -m ufaflow.cli config.yaml --workers 4
 ```
-
-The configured backend services should be running and reachable at the listed host and port addresses. Stop the process with `Ctrl+C`.
 
 ## Check backend status
 
