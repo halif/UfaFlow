@@ -49,6 +49,41 @@ class BackendPool:
         return choices[self._rr_state]
 
 
+def update_shared_backend(
+    shared_metrics,
+    worker_id: Optional[int],
+    frontend_index: Optional[int],
+    backend_index: Optional[int],
+    backend: Backend,
+    connection_delta: int = 0,
+) -> None:
+    if (
+        shared_metrics is None
+        or worker_id is None
+        or frontend_index is None
+        or backend_index is None
+    ):
+        return
+
+    key = f"{worker_id}:{frontend_index}:{backend_index}"
+    snapshot = dict(shared_metrics.get(key, {}))
+    snapshot.update(
+        {
+            "worker_id": worker_id,
+            "frontend_index": frontend_index,
+            "backend_index": backend_index,
+            "up": backend.up,
+            "current_conns": max(
+                0,
+                snapshot.get("current_conns", 0) + connection_delta,
+            ),
+            "last_checked": backend.last_checked,
+            "heartbeat": time.time(),
+        }
+    )
+    shared_metrics[key] = snapshot
+
+
 async def relay_stream(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
@@ -75,6 +110,10 @@ async def handle_client(
     client_writer: asyncio.StreamWriter,
     pool: BackendPool,
     timeout: float = 10.0,
+    shared_metrics=None,
+    worker_id: Optional[int] = None,
+    frontend_index: Optional[int] = None,
+    backend_index: Optional[int] = None,
 ):
     peer = client_writer.get_extra_info("peername")
     backend = pool.choose(client_ip=peer[0] if peer else None)
@@ -87,8 +126,22 @@ async def handle_client(
             pass
         return
 
+    if backend_index is None:
+        try:
+            backend_index = pool.backends.index(backend)
+        except ValueError:
+            backend_index = None
+
     logging.info("Proxying %s -> %s", peer, backend.name)
     backend.current_conns += 1
+    update_shared_backend(
+        shared_metrics,
+        worker_id,
+        frontend_index,
+        backend_index,
+        backend,
+        connection_delta=1,
+    )
     try:
         try:
             backend_reader, backend_writer = await asyncio.wait_for(
@@ -111,6 +164,14 @@ async def handle_client(
                 t.cancel()
     finally:
         backend.current_conns = max(0, backend.current_conns - 1)
+        update_shared_backend(
+            shared_metrics,
+            worker_id,
+            frontend_index,
+            backend_index,
+            backend,
+            connection_delta=-1,
+        )
         try:
             client_writer.close()
             await client_writer.wait_closed()
@@ -122,6 +183,9 @@ async def tcp_health_check_periodic(
     backends: List[Backend],
     interval: int,
     timeout: float,
+    shared_metrics=None,
+    worker_id: Optional[int] = None,
+    backend_locations=None,
 ):
     while True:
         for b in backends:
@@ -141,6 +205,15 @@ async def tcp_health_check_periodic(
                 if b.up:
                     logging.warning("Backend %s is down", b.name)
                 b.up = False
+            if backend_locations is not None:
+                frontend_index, backend_index = backend_locations[id(b)]
+                update_shared_backend(
+                    shared_metrics,
+                    worker_id,
+                    frontend_index,
+                    backend_index,
+                    b,
+                )
         await asyncio.sleep(interval)
 
 
@@ -196,7 +269,12 @@ async def start_servers_from_config(config: dict):
     return servers, tasks
 
 
-async def run_worker_with_sockets(config: dict, sockets: List[socket.socket]):
+async def run_worker_with_sockets(
+    config: dict,
+    sockets: List[socket.socket],
+    shared_metrics=None,
+    worker_id: Optional[int] = None,
+):
     """
     sockets: list of listening sockets (must correspond to config frontends order)
     """
@@ -220,13 +298,28 @@ async def run_worker_with_sockets(config: dict, sockets: List[socket.socket]):
         )
         pools.append((fe, pool))
 
-    all_backends = [b for _, p in pools for b in p.backends]
+    all_backends = []
+    backend_locations = {}
+    for frontend_index, (_, pool) in enumerate(pools):
+        for backend_index, backend in enumerate(pool.backends):
+            all_backends.append(backend)
+            backend_locations[id(backend)] = (frontend_index, backend_index)
+            update_shared_backend(
+                shared_metrics,
+                worker_id,
+                frontend_index,
+                backend_index,
+                backend,
+            )
     tasks = [
         asyncio.create_task(
             tcp_health_check_periodic(
                 all_backends,
                 config.get("health_interval", 5),
                 config.get("health_timeout", 2),
+                shared_metrics,
+                worker_id,
+                backend_locations,
             )
         )
     ]
@@ -238,9 +331,18 @@ async def run_worker_with_sockets(config: dict, sockets: List[socket.socket]):
             raise ValueError(
                 f"Expected {len(pools)} listening socket(s), got {len(sockets)}"
             )
-        for (fe, pool), sock in zip(pools, sockets, strict=True):
+        for frontend_index, ((fe, pool), sock) in enumerate(
+            zip(pools, sockets, strict=True)
+        ):
             server = await asyncio.start_server(
-                lambda r, w, p=pool: handle_client(r, w, p),
+                lambda r, w, p=pool, fi=frontend_index: handle_client(
+                    r,
+                    w,
+                    p,
+                    shared_metrics=shared_metrics,
+                    worker_id=worker_id,
+                    frontend_index=fi,
+                ),
                 sock=sock,
             )
             addrs = ", ".join(str(s.getsockname()) for s in server.sockets)

@@ -87,10 +87,10 @@ Open `http://127.0.0.1:9090/` for the HTML overview or
 include frontend status, balancing algorithm, backend address and weight,
 health state, and active connection count.
 
-The dashboard currently runs only with `--workers 1` (the default). It is not
-started in multi-worker mode because cross-worker metrics are not aggregated
-yet. Keep `listen_host` on `127.0.0.1` unless you explicitly add appropriate
-network authentication and firewall controls.
+The dashboard runs in both single-process and multi-worker modes. In
+multi-worker mode, the manager exposes aggregated health and connection
+metrics collected from all workers. Keep `listen_host` on `127.0.0.1` unless
+you explicitly add appropriate network authentication and firewall controls.
 
 For all dashboard settings, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
