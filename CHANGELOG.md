@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- Added multi-worker dashboard support with aggregated worker health and connection metrics.
+- Added the active worker count to the dashboard and status API.
+
+### Changed
+- The dashboard now runs in manager mode when multiple workers are enabled.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
@@ -11,9 +20,7 @@ All notable changes to this project will be documented in this file.
 - Added `GET /api/status` JSON reporting for frontend and backend state.
 - Added HTML status view for the dashboard.
 - Added dashboard configuration validation and documentation.
-
-### Notes
-- Multi-worker mode does not start the dashboard and logs a warning when dashboard metrics are unavailable.
+- At release time, multi-worker mode did not yet expose the dashboard.
 
 ## [1.0.8] - 2026-11-03
 
