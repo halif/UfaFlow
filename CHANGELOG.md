@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Added authenticated dashboard sessions and CSRF-protected backend enable/disable controls.
+
+### Changed
+- Dashboard startup now requires credentials and a session-signing secret from environment variables.
+- Disabled backends stop receiving new connections while existing connections drain.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

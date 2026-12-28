@@ -21,7 +21,6 @@ import os
 import signal
 import socket
 import sys
-import threading
 import time
 from typing import Any, List
 
@@ -99,6 +98,10 @@ def validate_config(config: Any) -> dict:
         if not isinstance(dashboard.get("enabled", False), bool):
             raise ValueError(
                 "Configuration error: 'dashboard.enabled' must be a boolean."
+            )
+        if not isinstance(dashboard.get("secure_cookie", False), bool):
+            raise ValueError(
+                "Configuration error: 'dashboard.secure_cookie' must be a boolean."
             )
         if dashboard.get("enabled", False):
             host = dashboard.get("listen_host", "127.0.0.1")
@@ -226,6 +229,7 @@ def worker_main(
     config_path: str,
     listen_sockets: List[socket.socket],
     shared_metrics=None,
+    shared_admin_state=None,
 ) -> None:
     logging.info("Worker starting with config %s", config_path)
     if uvloop:
@@ -245,6 +249,7 @@ def worker_main(
             listen_sockets,
             shared_metrics=shared_metrics,
             worker_id=os.getpid(),
+            shared_admin_state=shared_admin_state,
         )
 
     loop = asyncio.new_event_loop()
@@ -269,8 +274,32 @@ def _worker_process_wrapper(
     config_path: str,
     listen_sockets: List[socket.socket],
     shared_metrics=None,
+    shared_admin_state=None,
 ) -> None:
-    worker_main(config_path, listen_sockets, shared_metrics)
+    worker_main(config_path, listen_sockets, shared_metrics, shared_admin_state)
+
+
+def _dashboard_process_wrapper(
+    config: dict,
+    shared_metrics,
+    shared_admin_state,
+    ready_event,
+) -> None:
+    from .dashboard import start_dashboard
+
+    try:
+        asyncio.run(
+            start_dashboard(
+                config,
+                shared_metrics=shared_metrics,
+                shared_admin_state=shared_admin_state,
+                ready_event=ready_event,
+            )
+        )
+    except Exception:
+        logging.exception("Dashboard process failed")
+        ready_event.set()
+        raise
 
 
 def _validate_worker_platform(workers: int, platform: str = os.name) -> None:
@@ -285,35 +314,24 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
         "Manager starting with config %s and %d worker(s)", config_path, workers
     )
     config = load_config(config_path)
+    dashboard_enabled = config.get("dashboard", {}).get("enabled", False)
+    if dashboard_enabled:
+        from .dashboard import dashboard_credentials
+
+        dashboard_credentials()
     socks = create_listen_sockets(config["frontends"])
     children = {}
-    metrics_manager = mp.Manager()
-    shared_metrics = metrics_manager.dict()
-
-    if config.get("dashboard", {}).get("enabled", False):
-        from .dashboard import start_dashboard
-
-        def run_dashboard():
-            asyncio.run(
-                start_dashboard(
-                    config,
-                    shared_metrics=shared_metrics,
-                )
-            )
-
-        dashboard_thread = threading.Thread(
-            target=run_dashboard,
-            name="ufaflow-dashboard",
-            daemon=True,
-        )
-        dashboard_thread.start()
+    dashboard_process = None
+    metrics_manager = mp.Manager() if dashboard_enabled else None
+    shared_metrics = metrics_manager.dict() if metrics_manager else None
+    shared_admin_state = metrics_manager.dict() if metrics_manager else None
 
     def spawn_workers():
         logging.info("Spawning %d workers...", workers)
         for _ in range(workers):
             process = mp.Process(
                 target=_worker_process_wrapper,
-                args=(config_path, socks, shared_metrics),
+                args=(config_path, socks, shared_metrics, shared_admin_state),
             )
             process.start()
             children[process.pid] = process
@@ -350,10 +368,36 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
     signal.signal(signal.SIGINT, on_term)
     signal.signal(signal.SIGTERM, on_term)
 
-    spawn_workers()
     try:
+        if dashboard_enabled:
+            dashboard_ready = mp.Event()
+            dashboard_process = mp.Process(
+                target=_dashboard_process_wrapper,
+                args=(
+                    config,
+                    shared_metrics,
+                    shared_admin_state,
+                    dashboard_ready,
+                ),
+                name="ufaflow-dashboard",
+            )
+            dashboard_process.start()
+            if not dashboard_ready.wait(timeout=10):
+                raise RuntimeError("Dashboard did not start within 10 seconds.")
+            if not dashboard_process.is_alive():
+                raise RuntimeError(
+                    "Dashboard process exited during startup; see its log output."
+                )
+
+        spawn_workers()
         while True:
             time.sleep(1)
+            if dashboard_process is not None and not dashboard_process.is_alive():
+                dashboard_process.join()
+                raise RuntimeError(
+                    "Dashboard process exited unexpectedly with code "
+                    f"{dashboard_process.exitcode}."
+                )
             for pid, process in list(children.items()):
                 if not process.is_alive():
                     process.join()
@@ -361,14 +405,27 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
                     logging.warning("Worker pid=%d exited; restarting", pid)
                     replacement = mp.Process(
                         target=_worker_process_wrapper,
-                        args=(config_path, socks, shared_metrics),
+                        args=(
+                            config_path,
+                            socks,
+                            shared_metrics,
+                            shared_admin_state,
+                        ),
                     )
                     replacement.start()
                     children[replacement.pid] = replacement
     except KeyboardInterrupt:
         stop_workers()
+    except Exception:
+        stop_workers()
+        raise
     finally:
-        metrics_manager.shutdown()
+        if dashboard_process is not None and dashboard_process.pid is not None:
+            if dashboard_process.is_alive():
+                dashboard_process.terminate()
+            dashboard_process.join(timeout=5)
+        if metrics_manager is not None:
+            metrics_manager.shutdown()
         for sock in socks:
             sock.close()
 
@@ -382,6 +439,10 @@ def run_single(config_path: str):  # noqa: C901
     import asyncio
 
     config = load_config(config_path)
+    if config.get("dashboard", {}).get("enabled", False):
+        from .dashboard import dashboard_credentials
+
+        dashboard_credentials()
 
     async def run():
         servers, tasks = await server_mod.start_servers_from_config(config)
