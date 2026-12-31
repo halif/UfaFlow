@@ -2,6 +2,7 @@
 health_interval: 5         # seconds between backend TCP health checks
 health_timeout: 2          # timeout for each backend connection check
 dashboard:
+  # Set dashboard credentials as documented in README.md before enabling.
   enabled: true
   listen_host: "127.0.0.1"
   listen_port: 9090

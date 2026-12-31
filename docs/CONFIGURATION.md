@@ -44,7 +44,7 @@ The repository also includes a runnable template at [`config.yaml`](../config.ya
 | `frontends` | Yes | — | Non-empty list of frontend listener definitions. |
 | `health_interval` | No | `5` seconds | Delay between TCP connection checks for configured backends. |
 | `health_timeout` | No | `2` seconds | Maximum time allowed for an individual backend connection check. |
-| `dashboard` | No | disabled | Optional read-only web dashboard settings. |
+| `dashboard` | No | disabled | Optional authenticated web dashboard settings. |
 
 ### Dashboard settings
 
@@ -53,13 +53,28 @@ The repository also includes a runnable template at [`config.yaml`](../config.ya
 | `enabled` | No | `false` | Enables the dashboard in single-process or multi-worker mode. |
 | `listen_host` | No | `127.0.0.1` | Local address for the dashboard HTTP listener. |
 | `listen_port` | No | `9090` | Dashboard HTTP port; must be an integer from 1 to 65535. |
+| `secure_cookie` | No | `false` | Adds the `Secure` cookie flag. Enable when HTTPS is terminated by a trusted reverse proxy. |
 
 The dashboard is available at `http://127.0.0.1:9090/` when enabled with the
-example settings. It provides a read-only HTML overview and
-`GET /api/status` JSON endpoint.
+example settings. It provides an authenticated HTML overview and
+`GET /api/status` JSON endpoint. Authentication requires these environment
+variables whenever the dashboard is enabled:
 
-In multi-worker mode, UfaFlow starts the dashboard in the manager process and
-aggregates live health and connection metrics shared by all worker processes.
+- `UFAFLOW_DASHBOARD_USERNAME`
+- `UFAFLOW_DASHBOARD_PASSWORD`
+- `UFAFLOW_DASHBOARD_SESSION_SECRET` (at least 32 bytes; keep it private)
+
+The dashboard uses expiring, signed, HttpOnly sessions with `SameSite=Strict`
+cookies and CSRF tokens for state-changing requests. Authenticated users can
+disable a backend from receiving new connections and re-enable it later.
+Existing connections are allowed to finish; a disabled backend is displayed
+as `DRAINING` until they close. These administrative changes are runtime-only
+and reset when UfaFlow restarts.
+
+In multi-worker mode, the manager starts a dashboard process that aggregates
+live health and connection metrics shared by all worker processes.
+Keep the dashboard bound to `127.0.0.1` unless it is protected by a trusted
+HTTPS reverse proxy and appropriate network controls.
 
 ### Frontend settings
 

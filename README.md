@@ -46,10 +46,6 @@ Create a file named `config.yaml`:
 ```yaml
 health_interval: 5
 health_timeout: 2
-dashboard:
-  enabled: true
-  listen_host: "127.0.0.1"
-  listen_port: 9090
 frontends:
   - name: local
     listen_host: "127.0.0.1"
@@ -72,8 +68,8 @@ The configured backend services should be running and reachable at the listed ho
 
 ## Web dashboard
 
-An optional read-only dashboard is available in single-process mode. Enable it
-in `config.yaml`:
+An optional authenticated dashboard is available in single-process and
+multi-worker modes. Enable it in `config.yaml`:
 
 ```yaml
 dashboard:
@@ -82,15 +78,30 @@ dashboard:
   listen_port: 9090
 ```
 
-Open `http://127.0.0.1:9090/` for the HTML overview or
-`http://127.0.0.1:9090/api/status` for the JSON snapshot. Dashboard metrics
-include frontend status, balancing algorithm, backend address and weight,
-health state, and active connection count.
+When enabled, set dashboard credentials before starting UfaFlow. On Linux or
+macOS:
 
+```bash
+export UFAFLOW_DASHBOARD_USERNAME=admin
+export UFAFLOW_DASHBOARD_PASSWORD='use-a-strong-password'
+export UFAFLOW_DASHBOARD_SESSION_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+```
+
+In PowerShell:
+
+```powershell
+$env:UFAFLOW_DASHBOARD_USERNAME = "admin"
+$env:UFAFLOW_DASHBOARD_PASSWORD = "use-a-strong-password"
+$env:UFAFLOW_DASHBOARD_SESSION_SECRET = python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Open `http://127.0.0.1:9090/` to log in and view frontend/backend status,
+health, weights, active connections, and worker count. Authenticated users
+can disable a backend from receiving new connections or re-enable it.
+Existing connections are allowed to finish; these changes are runtime-only.
 The dashboard runs in both single-process and multi-worker modes. In
-multi-worker mode, the manager exposes aggregated health and connection
-metrics collected from all workers. Keep `listen_host` on `127.0.0.1` unless
-you explicitly add appropriate network authentication and firewall controls.
+multi-worker mode it runs as a manager-owned process and aggregates metrics
+from workers.
 
 For all dashboard settings, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 

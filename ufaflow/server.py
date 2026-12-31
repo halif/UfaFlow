@@ -17,6 +17,7 @@ class Backend:
     up: bool = True
     current_conns: int = 0
     last_checked: float = 0.0
+    enabled: bool = True
 
     def __post_init__(self):
         if not self.name:
@@ -33,7 +34,7 @@ class BackendPool:
         self._rr_state = 0
 
     def available(self) -> List[Backend]:
-        return [b for b in self.backends if b.up]
+        return [b for b in self.backends if b.up and b.enabled]
 
     def choose(self, client_ip: Optional[str] = None) -> Optional[Backend]:
         av = self.available()
@@ -73,6 +74,7 @@ def update_shared_backend(
             "frontend_index": frontend_index,
             "backend_index": backend_index,
             "up": backend.up,
+            "enabled": backend.enabled,
             "current_conns": max(
                 0,
                 snapshot.get("current_conns", 0) + connection_delta,
@@ -217,6 +219,19 @@ async def tcp_health_check_periodic(
         await asyncio.sleep(interval)
 
 
+async def sync_backend_admin_state_periodic(
+    pools,
+    shared_admin_state,
+    interval: float = 0.25,
+) -> None:
+    while True:
+        for frontend_index, (_, pool) in enumerate(pools):
+            for backend_index, backend in enumerate(pool.backends):
+                key = f"{frontend_index}:{backend_index}"
+                backend.enabled = shared_admin_state.get(key, True)
+        await asyncio.sleep(interval)
+
+
 async def start_servers_from_config(config: dict):
     frontends = config.get("frontends", [])
     pools = []
@@ -274,6 +289,7 @@ async def run_worker_with_sockets(
     sockets: List[socket.socket],
     shared_metrics=None,
     worker_id: Optional[int] = None,
+    shared_admin_state=None,
 ):
     """
     sockets: list of listening sockets (must correspond to config frontends order)
@@ -323,6 +339,15 @@ async def run_worker_with_sockets(
             )
         )
     ]
+    if shared_admin_state is not None:
+        tasks.append(
+            asyncio.create_task(
+                sync_backend_admin_state_periodic(
+                    pools,
+                    shared_admin_state,
+                )
+            )
+        )
 
     servers = []
     try:

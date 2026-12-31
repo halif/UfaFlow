@@ -74,6 +74,16 @@ def test_validate_config_rejects_invalid_dashboard_settings(dashboard):
         validate_config(config)
 
 
+def test_validate_config_requires_secure_cookie_to_be_boolean():
+    config = {
+        "frontends": [{"listen_port": 8080, "backends": [{"host": "x", "port": 8001}]}],
+        "dashboard": {"enabled": True, "secure_cookie": "yes"},
+    }
+
+    with pytest.raises(ValueError, match="secure_cookie"):
+        validate_config(config)
+
+
 def test_status_command_reports_frontend_and_backend_state(tmp_path):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.bind(("127.0.0.1", 0))
