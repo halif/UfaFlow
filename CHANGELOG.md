@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2027-01-01
 
 ### Added
 - Added authenticated dashboard sessions and CSRF-protected backend enable/disable controls.
