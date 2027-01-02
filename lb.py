@@ -201,6 +201,10 @@ async def main(config_path: str):
 
 
 if __name__ == "__main__":
+    logging.warning(
+        "lb.py is deprecated and may not include current features; "
+        "use `python -m ufaflow.cli` instead."
+    )
     if len(sys.argv) < 2:
         print("Usage: python lb.py config.yaml")
         sys.exit(1)

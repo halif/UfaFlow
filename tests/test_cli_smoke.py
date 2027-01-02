@@ -133,3 +133,29 @@ def test_cli_help_runs_successfully():
     assert result.returncode == 0
     assert "usage:" in result.stdout.lower()
     assert "UfaFlow" in result.stdout
+
+
+def test_legacy_lb_script_warns_and_points_to_supported_cli():
+    result = subprocess.run(
+        [sys.executable, "lb.py"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "deprecated" in result.stderr
+    assert "python -m ufaflow.cli" in result.stderr
+
+
+def test_legacy_server_module_warns_and_points_to_supported_cli():
+    result = subprocess.run(
+        [sys.executable, "-c", "import ufaflow.ufaflow_server"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "deprecated" in result.stderr
+    assert "python -m ufaflow.cli" in result.stderr

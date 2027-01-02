@@ -2,8 +2,16 @@ import asyncio
 import logging
 import socket
 import time
+import warnings
 from dataclasses import dataclass
 from typing import List, Optional
+
+warnings.warn(
+    "ufaflow.ufaflow_server is deprecated and may not include current features; "
+    "use `python -m ufaflow.cli` instead.",
+    FutureWarning,
+    stacklevel=2,
+)
 
 logging.getLogger().setLevel(logging.INFO)
 

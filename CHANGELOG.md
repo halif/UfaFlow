@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Dashboard startup now requires credentials and a session-signing secret from environment variables.
 - Disabled backends stop receiving new connections while existing connections drain.
+- Deprecated the legacy `lb.py` and `ufaflow.ufaflow_server` entrypoints in favor of `python -m ufaflow.cli`.
 
 ## [1.2.0] - 2026-12-27
 
