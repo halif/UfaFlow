@@ -66,6 +66,14 @@ python -m ufaflow.cli config.yaml
 
 The configured backend services should be running and reachable at the listed host and port addresses. Stop the process with `Ctrl+C`.
 
+## Legacy entrypoints
+
+The root-level `lb.py` script and `ufaflow.ufaflow_server` module are deprecated
+legacy implementations. They remain available for compatibility, but may not
+include current features and will not receive new functionality. Use
+`python -m ufaflow.cli` for supported operation; invoking either legacy path
+prints a deprecation warning.
+
 ## Web dashboard
 
 An optional authenticated dashboard is available in single-process and
