@@ -2,11 +2,12 @@ import json
 import socket
 import subprocess
 import sys
+from unittest.mock import Mock, call
 
 import pytest
 
 from ufaflow import __version__
-from ufaflow.cli import validate_config
+from ufaflow.cli import _stop_process, _worker_restart_delay, validate_config
 
 
 def test_package_version_is_exposed():
@@ -159,3 +160,22 @@ def test_legacy_server_module_warns_and_points_to_supported_cli():
     assert result.returncode == 0
     assert "deprecated" in result.stderr
     assert "python -m ufaflow.cli" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("attempt", "expected_delay"),
+    [(1, 1.0), (2, 2.0), (3, 4.0), (5, 16.0), (8, 30.0), (20, 30.0)],
+)
+def test_worker_restart_delay_is_exponential_and_capped(attempt, expected_delay):
+    assert _worker_restart_delay(attempt) == expected_delay
+
+
+def test_stop_process_escalates_after_graceful_shutdown_timeout():
+    process = Mock(pid=321, exitcode=-9)
+    process.is_alive.side_effect = [True, True, False]
+
+    _stop_process(process, "worker")
+
+    process.terminate.assert_called_once_with()
+    process.kill.assert_called_once_with()
+    process.join.assert_has_calls([call(timeout=5), call(timeout=5)])

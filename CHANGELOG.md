@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.5] - 2027-01-02
+
+### Changed
+- Deprecated the legacy `lb.py` and `ufaflow.ufaflow_server` entrypoints in favor of `python -m ufaflow.cli`.
+- Multi-worker mode now logs worker exit details and uses capped exponential restart backoff.
+- Manager shutdown logs process exit codes and escalates to forced termination after a timeout.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added
@@ -10,7 +17,6 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - Dashboard startup now requires credentials and a session-signing secret from environment variables.
 - Disabled backends stop receiving new connections while existing connections drain.
-- Deprecated the legacy `lb.py` and `ufaflow.ufaflow_server` entrypoints in favor of `python -m ufaflow.cli`.
 
 ## [1.2.0] - 2026-12-27
 
