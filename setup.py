@@ -2,7 +2,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="ufaflow",
-    version="2.0.0",
+    version="2.0.5",
     description="UfaFlow — lightweight L4/L7 load balancer (MVP)",
     packages=find_packages(),
     install_requires=[

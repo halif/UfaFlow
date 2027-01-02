@@ -307,6 +307,42 @@ def _validate_worker_platform(workers: int, platform: str = os.name) -> None:
         raise ValueError("--workers > 1 is only supported on Unix-like systems")
 
 
+def _worker_restart_delay(attempt: int) -> float:
+    """Return an exponential worker restart delay capped at 30 seconds."""
+    return min(30.0, 2.0 ** min(max(attempt - 1, 0), 5))
+
+
+def _stop_process(
+    process: Any, name: str, timeout: float = 5, request_termination: bool = True
+) -> None:
+    if process.pid is None:
+        return
+    if request_termination and process.is_alive():
+        logging.info("Sending termination signal to %s pid=%d", name, process.pid)
+        process.terminate()
+    process.join(timeout=timeout)
+    if process.is_alive():
+        logging.warning(
+            "%s pid=%d did not stop within %.1f seconds; forcing termination",
+            name,
+            process.pid,
+            timeout,
+        )
+        process.kill()
+        process.join(timeout=timeout)
+    if process.is_alive():
+        logging.error(
+            "%s pid=%d is still alive after forced termination", name, process.pid
+        )
+    else:
+        logging.info(
+            "%s pid=%d stopped with exit code %s",
+            name,
+            process.pid,
+            process.exitcode,
+        )
+
+
 def run_manager(config_path: str, workers: int):  # noqa: C901
     """Spawn workers and share listening sockets using multiprocessing reduction."""
     _validate_worker_platform(workers)
@@ -321,35 +357,52 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
         dashboard_credentials()
     socks = create_listen_sockets(config["frontends"])
     children = {}
+    worker_slots = {}
+    worker_started_at = {}
+    restart_attempts = {}
+    pending_restarts = {}
     dashboard_process = None
     metrics_manager = mp.Manager() if dashboard_enabled else None
     shared_metrics = metrics_manager.dict() if metrics_manager else None
     shared_admin_state = metrics_manager.dict() if metrics_manager else None
 
+    def spawn_worker(slot: int):
+        process = mp.Process(
+            target=_worker_process_wrapper,
+            args=(config_path, socks, shared_metrics, shared_admin_state),
+            name=f"ufaflow-worker-{slot + 1}",
+        )
+        process.start()
+        children[process.pid] = process
+        worker_slots[process.pid] = slot
+        worker_started_at[process.pid] = time.monotonic()
+        logging.info("Spawned worker slot=%d pid=%d", slot + 1, process.pid)
+
     def spawn_workers():
         logging.info("Spawning %d workers...", workers)
-        for _ in range(workers):
-            process = mp.Process(
-                target=_worker_process_wrapper,
-                args=(config_path, socks, shared_metrics, shared_admin_state),
-            )
-            process.start()
-            children[process.pid] = process
-            logging.info("Spawned worker pid=%d", process.pid)
+        for slot in range(workers):
+            spawn_worker(slot)
 
     def stop_workers():
         logging.info("Stopping workers...")
         for process in list(children.values()):
-            process.terminate()
-        for pid, process in list(children.items()):
-            process.join(timeout=5)
             if process.is_alive():
-                process.kill()
-                process.join(timeout=5)
+                process.terminate()
+        for pid, process in list(children.items()):
+            slot = worker_slots.get(pid, -1)
+            _stop_process(
+                process,
+                f"Worker slot {slot + 1}",
+                request_termination=False,
+            )
             children.pop(pid, None)
+            worker_slots.pop(pid, None)
+            worker_started_at.pop(pid, None)
+        pending_restarts.clear()
 
     def restart_workers():
         stop_workers()
+        restart_attempts.clear()
         spawn_workers()
 
     def on_sighup(signum, frame):
@@ -402,18 +455,29 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
                 if not process.is_alive():
                     process.join()
                     children.pop(pid, None)
-                    logging.warning("Worker pid=%d exited; restarting", pid)
-                    replacement = mp.Process(
-                        target=_worker_process_wrapper,
-                        args=(
-                            config_path,
-                            socks,
-                            shared_metrics,
-                            shared_admin_state,
-                        ),
+                    slot = worker_slots.pop(pid)
+                    started_at = worker_started_at.pop(pid)
+                    uptime = time.monotonic() - started_at
+                    previous_attempt = restart_attempts.get(slot, 0)
+                    attempt = 1 if uptime >= 60 else previous_attempt + 1
+                    restart_attempts[slot] = attempt
+                    delay = _worker_restart_delay(attempt)
+                    pending_restarts[slot] = time.monotonic() + delay
+                    logging.warning(
+                        "Worker slot=%d pid=%d exited with code %s after %.1f "
+                        "seconds; restarting in %.1f seconds (attempt %d)",
+                        slot + 1,
+                        pid,
+                        process.exitcode,
+                        uptime,
+                        delay,
+                        attempt,
                     )
-                    replacement.start()
-                    children[replacement.pid] = replacement
+            now = time.monotonic()
+            for slot, restart_at in list(pending_restarts.items()):
+                if now >= restart_at:
+                    pending_restarts.pop(slot)
+                    spawn_worker(slot)
     except KeyboardInterrupt:
         stop_workers()
     except Exception:
@@ -421,9 +485,7 @@ def run_manager(config_path: str, workers: int):  # noqa: C901
         raise
     finally:
         if dashboard_process is not None and dashboard_process.pid is not None:
-            if dashboard_process.is_alive():
-                dashboard_process.terminate()
-            dashboard_process.join(timeout=5)
+            _stop_process(dashboard_process, "Dashboard")
         if metrics_manager is not None:
             metrics_manager.shutdown()
         for sock in socks:

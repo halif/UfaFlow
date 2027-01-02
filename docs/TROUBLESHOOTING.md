@@ -83,6 +83,12 @@ Multi-worker mode shares listening sockets with child processes via Python multi
 python -m ufaflow.cli config.yaml
 ```
 
+The manager logs worker exit codes and restarts failed workers with an
+exponential delay capped at 30 seconds to avoid tight crash loops. Workers
+receive a termination signal first; the manager forces termination if a worker
+does not exit within five seconds. Check the manager logs for the worker slot,
+PID, exit code, and restart delay when diagnosing repeated failures.
+
 ## CLI help and commands
 
 Display the available options with:
